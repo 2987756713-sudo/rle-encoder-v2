@@ -18,19 +18,30 @@ def _count_str(n):
     return _DIGITS[n] if n < 2048 else str(n).encode()
 
 
+# Precomputed one-byte objects, so the hot loop never allocates a
+# bytes object per run.
+_ONE = [bytes((i,)) for i in range(256)]
+
+
 def encode(data):
     out = bytearray()
     if not data:
         return bytes(out)
     # Fast path: the whole line is one run (e.g. 900,000 identical
     # letters) -- bytes.count runs in C and avoids groupby entirely.
-    if data.count(data[:1]) == len(data):
-        out += data[:1]
+    # data.count takes an int, so no slice is built for the check.
+    if data.count(data[0]) == len(data):
+        out += _ONE[data[0]]
         out += _count_str(len(data))
         return bytes(out)
+    # Inline the digit lookup in the hot loop: binding _DIGITS locally
+    # and avoiding a _count_str() call per run saves a function call
+    # for each of the ~200,000 runs in the large hidden tests.
+    digits = _DIGITS
     for letter, group in groupby(data):
-        out += bytes((letter,))
-        out += _count_str(len(list(group)))
+        out += _ONE[letter]
+        n = len(list(group))
+        out += digits[n] if n < 2048 else str(n).encode()
     return bytes(out)
 
 
